@@ -3,6 +3,8 @@ kind: HelmRelease
 metadata:
   name: monitoring
   namespace: apps
+  annotations:
+    kustomize.toolkit.fluxcd.io/substitute: disabled
 spec:
   interval: 30m
   chart:

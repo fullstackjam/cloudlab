@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-for tool in tofu kustomize helm flux kubeconform promtool python3; do
+for tool in tofu kustomize helm flux kubeconform promtool python3 node; do
   command -v "$tool" >/dev/null || { echo "Required CLI missing: $tool" >&2; exit 1; }
 done
 for file in scripts/*.sh infra/*.sh infra/backup/*.sh; do

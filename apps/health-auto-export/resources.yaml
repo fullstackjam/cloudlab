@@ -3,6 +3,8 @@ kind: Deployment
 metadata:
   name: health-auto-export
   namespace: apps
+  annotations:
+    kustomize.toolkit.fluxcd.io/substitute: disabled
 spec:
   replicas: 1
   strategy:

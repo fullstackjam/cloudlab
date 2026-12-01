@@ -5,6 +5,7 @@ import io
 import json
 import os
 from pathlib import Path
+import shutil
 import stat
 import subprocess
 import tarfile
@@ -521,6 +522,87 @@ class HealthAutoExportBuildCacheTest(unittest.TestCase):
                 )
             self.assertNotEqual(failed.returncode, 0)
             self.assertFalse((server_dir / ".cloudlab-build-key").exists())
+
+
+class FluxSubstitutionAndValidationTest(unittest.TestCase):
+    def test_flux_postbuild_substitution_succeeds_for_modified_manifests(self):
+        settings = yaml.safe_load((ROOT / "infra/flux/settings.yaml").read_text())["data"]
+        checked_disabled = set()
+        substituted_route = False
+
+        for rel_path in (
+            "platform/kube-prometheus-stack/resources.yaml",
+            "apps/health-auto-export/resources.yaml",
+        ):
+            for doc in yaml.safe_load_all((ROOT / rel_path).read_text()):
+                if not doc:
+                    continue
+                kind = doc["kind"]
+                name = doc["metadata"]["name"]
+                annotations = doc.get("metadata", {}).get("annotations") or {}
+                if (kind, name) in {
+                    ("HelmRelease", "monitoring"),
+                    ("Deployment", "health-auto-export"),
+                }:
+                    self.assertEqual(
+                        annotations.get("kustomize.toolkit.fluxcd.io/substitute"),
+                        "disabled",
+                        f"{kind}/{name} must disable Flux postBuild substitution",
+                    )
+                    checked_disabled.add((kind, name))
+                    continue
+
+                rendered = subprocess.run(
+                    ["flux", "envsubst", "--strict"],
+                    input=yaml.safe_dump(doc),
+                    text=True,
+                    capture_output=True,
+                    env={"PATH": os.environ["PATH"], **settings},
+                    check=False,
+                )
+                self.assertEqual(
+                    rendered.returncode,
+                    0,
+                    f"flux envsubst failed for {kind}/{name}: {rendered.stderr}",
+                )
+                if (kind, name) == ("HTTPRoute", "health-auto-export"):
+                    substituted = yaml.safe_load(rendered.stdout)
+                    self.assertEqual(
+                        substituted["spec"]["hostnames"],
+                        [f"health-ingest.{settings['CLOUDLAB_DOMAIN']}"],
+                    )
+                    substituted_route = True
+
+        self.assertEqual(
+            checked_disabled,
+            {("HelmRelease", "monitoring"), ("Deployment", "health-auto-export")},
+        )
+        self.assertTrue(substituted_route)
+        validator = (ROOT / "scripts/validate-manifests.py").read_text()
+        self.assertNotIn('"${CLOUDLAB_DOMAIN}" in serialized', validator)
+
+    def test_validate_script_checks_node_prerequisite(self):
+        with tempfile.TemporaryDirectory() as directory:
+            bin_dir = Path(directory)
+            for sys_tool in ("dirname", "bash"):
+                resolved = shutil.which(sys_tool)
+                self.assertIsNotNone(resolved)
+                os.symlink(resolved, bin_dir / sys_tool)
+            for tool in ("tofu", "kustomize", "helm", "flux", "kubeconform", "promtool", "python3"):
+                stub = bin_dir / tool
+                stub.write_text("#!/bin/sh\nexit 0\n")
+                stub.chmod(stub.stat().st_mode | stat.S_IXUSR)
+            result = subprocess.run(
+                ["/bin/bash", str(ROOT / "scripts/validate.sh")],
+                cwd=ROOT,
+                env={"PATH": str(bin_dir)},
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("Required CLI missing: node", result.stderr)
+        self.assertIn("Node.js", (ROOT / "README.md").read_text())
 
 
 if __name__ == "__main__":
