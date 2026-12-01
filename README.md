@@ -1,6 +1,6 @@
 # CloudLab
 
-A single-node k3s environment managed with GitOps. Flux syncs Kubernetes configuration from Git, and SOPS/age encrypts credentials. Cloudflare Tunnel provides HTTPS access. COS stores application backups and long-term Prometheus metrics.
+A single-node k3s environment managed with GitOps. Flux syncs Kubernetes configuration from Git, and SOPS/age encrypts credentials. Cloudflare Tunnel provides HTTPS access. COS stores encrypted application backups.
 
 ## Architecture
 
@@ -15,22 +15,18 @@ flowchart LR
     Ingest --> MongoDB
     MongoDB --> API[Official query API]
     API --> Grafana
-    Prometheus -->|Sidecar block uploads| COS
-    Grafana -->|Metric queries| Query[Thanos Query]
-    Query -->|Sidecar| Prometheus
-    Query --> Store[Thanos Store Gateway]
-    Store --> COS
+    Grafana -->|Metric queries| Prometheus
     Backup[Scheduled host backups] --> COS
 ```
 
-The official Health Auto Export dashboards query MongoDB through an HTTP API. See [Apple Health](docs/apple-health.md) for iPhone uploads, [monitoring](docs/monitoring.md) for Prometheus retention and Thanos queries, and [backups](docs/backups.md) for application backup and restore steps.
+The official Health Auto Export dashboards query MongoDB through an HTTP API. See [Apple Health](docs/apple-health.md) for iPhone uploads, [monitoring](docs/monitoring.md) for local Prometheus retention and alerts, and [backups](docs/backups.md) for application backup and restore steps.
 
 ## Repository layout
 
 | Directory | Contents |
 | --- | --- |
 | [infra/](infra/) | Cloud resources and cluster bootstrap. OpenTofu files are at this level; `restore.py` runs node recovery; `bootstrap.sh` installs Flux; `flux/` defines sync entries, dependencies, and shared settings; `backup/` contains host backup and restore scripts and systemd units |
-| [platform/](platform/) | Traefik, cloudflared, kube-prometheus-stack, and Thanos; Gateway API CRDs are in `traefik/crds/` |
+| [platform/](platform/) | Traefik, cloudflared, and kube-prometheus-stack; Gateway API CRDs are in `traefik/crds/` |
 | [apps/](apps/) | One directory per application, containing workloads, Services, PVCs, configuration, HTTPRoutes, and encrypted secrets. Health Auto Export's MongoDB is in that application's directory |
 | [scripts/](scripts/) | Repository validation tools and regression tests in `tests/` |
 | [docs/](docs/) | Guides for deployment, credentials, DNS, monitoring, Apple Health, and recovery |
@@ -56,7 +52,7 @@ The reference deployment uses Ubuntu 24.04 and single-node k3s. The data disk is
 ./scripts/validate.sh
 ```
 
-[Validate CI](.github/workflows/validate.yml) scans for credentials and runs this script on pull requests and pushes to `main`. The script checks shell syntax, YAML, file references, and SOPS file rules; validates OpenTofu; renders all Kustomize entry points and Helm charts; validates resources against their CRD schemas; and runs Kuma export and Thanos alert rule tests.
+[Validate CI](.github/workflows/validate.yml) scans for credentials and runs this script on pull requests and pushes to `main`. The script checks shell syntax, YAML, file references, and SOPS file rules; validates OpenTofu; renders all Kustomize entry points and Helm charts; validates resources against their CRD schemas; and runs Kuma export, upstream fetch, recovery, and alert rule tests.
 
 Tool versions are OpenTofu 1.13.9, Kustomize 5.8.3, Helm 3.19.2, Flux 2.9.6, kubeconform 0.8.0, promtool 3.16.0, Node.js, Python 3, and PyYAML. Credential operations use SOPS 3.13.3 and age 1.3.2. See the CI workflow for installation and checksum verification. Validation needs network access to download providers, charts, and schemas.
 

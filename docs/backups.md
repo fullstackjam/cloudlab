@@ -1,6 +1,6 @@
 # Backup and recovery
 
-A systemd timer on the CVM runs backups daily at 03:20 UTC. It does not use a Kubernetes CronJob. [backup.sh](../infra/backup/backup.sh) exports application data, then uses restic to encrypt and upload it to COS. restic manages snapshots, retention, and restores. Thanos manages long-term metrics separately; see [monitoring](monitoring.md).
+A systemd timer on the CVM runs backups daily at 03:20 UTC. It does not use a Kubernetes CronJob. [backup.sh](../infra/backup/backup.sh) exports application data, then uses restic to encrypt and upload it to COS. restic manages snapshots, retention, and restores. COS is dedicated to these encrypted application backups; Prometheus metrics remain local to the node (see [monitoring](monitoring.md)).
 
 ## Backup contents
 

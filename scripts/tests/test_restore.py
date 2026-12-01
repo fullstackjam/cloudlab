@@ -23,10 +23,12 @@ recovery = module("recovery", "infra/restore.py")
 
 
 class RecoveryTest(unittest.TestCase):
-    def test_recovery_branch_cannot_start_public_ingress_or_cos_writers(self):
-        files = ["infra/flux/flux-system/gotk-sync.yaml", "platform/kustomization.yaml",
-                 "apps/kustomization.yaml", "platform/thanos/resources.yaml",
-                 "platform/kube-prometheus-stack/resources.yaml"]
+    def test_recovery_branch_disables_public_ingress(self):
+        files = [
+            "infra/flux/flux-system/gotk-sync.yaml",
+            "platform/kustomization.yaml",
+            "apps/kustomization.yaml",
+        ]
         with tempfile.TemporaryDirectory() as directory:
             repo = Path(directory)
             for file in files:
@@ -37,12 +39,14 @@ class RecoveryTest(unittest.TestCase):
             self.assertEqual(sync["spec"]["ref"]["branch"], "codex/recovery-test")
             self.assertNotIn("cloudflared", yaml.safe_load((repo / files[1]).read_text())["resources"])
             self.assertEqual((repo / files[2]).read_text(), (ROOT / files[2]).read_text())
-            compactor = next(item for item in yaml.safe_load_all((repo / files[3]).read_text())
-                             if item.get("kind") == "Deployment" and item["metadata"]["name"] == "thanos-compactor")
-            self.assertEqual(compactor["spec"]["replicas"], 0)
-            thanos = yaml.safe_load((repo / files[4]).read_text())["spec"]["values"]["prometheus"]["prometheusSpec"]["thanos"]
-            self.assertNotIn("objectStorageConfig", thanos)
-            self.assertNotIn("additionalArgs", thanos)
+
+    def test_verify_services_checks_local_prometheus_without_thanos(self):
+        source = (ROOT / "infra/backup/verify-services.py").read_text()
+        self.assertIn("http://monitoring-kube-prometheus-prometheus.apps:9090", source)
+        self.assertIn("monitoring-kube-prometheus-prometheus", source)
+        self.assertNotIn("thanos-query", source)
+        self.assertNotIn("thanos-store", source)
+        self.assertFalse((ROOT / "infra/backup/reset-staging-metrics.py").exists())
 
     def test_handover_converges_to_main_and_is_safe_to_resume(self):
         with tempfile.TemporaryDirectory() as directory:
