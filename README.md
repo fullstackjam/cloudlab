@@ -13,8 +13,6 @@ flowchart LR
     Traefik --> Apps
     iPhone --> Ingest[Health Auto Export receiver]
     Ingest --> MongoDB
-    iPhone --> IngestInflux[Apple Health InfluxDB receiver]
-    IngestInflux --> InfluxDB
     MongoDB --> API[Official query API]
     API --> Grafana
     Prometheus -->|Sidecar block uploads| COS
@@ -25,7 +23,7 @@ flowchart LR
     Backup[Scheduled host backups] --> COS
 ```
 
-The official Health Auto Export dashboards query MongoDB through an HTTP API. InfluxDB provides a separate import and query path. See [Apple Health](docs/apple-health.md) for both import paths and their credentials, [monitoring](docs/monitoring.md) for Prometheus retention and Thanos queries, and [backups](docs/backups.md) for application backup and restore steps.
+The official Health Auto Export dashboards query MongoDB through an HTTP API. See [Apple Health](docs/apple-health.md) for iPhone uploads, [monitoring](docs/monitoring.md) for Prometheus retention and Thanos queries, and [backups](docs/backups.md) for application backup and restore steps.
 
 ## Repository layout
 

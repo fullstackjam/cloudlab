@@ -6,7 +6,6 @@ A systemd timer on the CVM runs backups daily at 03:20 UTC. It does not use a Ku
 
 | Application | Export file | Included data | Recreate during recovery |
 | --- | --- | --- | --- |
-| InfluxDB | `apple-health.csv` | Annotated query CSV from the `apple-health` bucket | Users, tokens, and other configuration |
 | Uptime Kuma | `kuma.db` | Monitor configuration, history, status pages, and database migration markers | Administrators, sessions, notifications, and monitor credentials |
 | Health Auto Export | `health-auto-export.archive.gz` | Documents, collections, and indexes from the MongoDB application database | Database users and roles |
 
@@ -72,7 +71,14 @@ restic -o s3.bucket-lookup=dns restore "$SNAPSHOT_ID" --target /data/restore-dri
 
 Set `SNAPSHOT_ID` to the snapshot to restore. Export files are under a `data/cloudlab-backup.*` subdirectory in the restore target. Restore into an isolated namespace or node first. Do not create public HTTPRoutes or overwrite active volumes.
 
-### InfluxDB
+### Retired InfluxDB archive
+
+The final Apple Health export is a separate encrypted restic snapshot tagged `influx-retirement` for host `cloudlab-influx-archive`. The daily retention policy excludes this host and tag. With the backup environment loaded, recover the CSV into a private directory:
+
+```bash
+umask 077
+restic -o s3.bucket-lookup=dns dump --host cloudlab-influx-archive --tag influx-retirement latest /apple-health.csv > apple-health.csv
+```
 
 Deploy a separate InfluxDB 2.x instance and initialize the `cloudlab` organization and `apple-health` bucket. Supply a write token through `INFLUX_TOKEN`, then convert the CSV with [restore-influxdb.py](../infra/backup/restore-influxdb.py):
 
@@ -83,8 +89,6 @@ influx write --host "$DRILL_INFLUX_URL" --bucket apple-health --org cloudlab \
 ```
 
 `RESTORED_CSV` points to the restored `apple-health.csv`, `RESTORED_LINE_PROTOCOL` is the converted file, and `DRILL_INFLUX_URL` is the isolated instance's URL. Do not pass query CSV directly to `influx write`. Check measurement counts, time ranges, field types, and sample values. See [Influx query CSV](https://docs.influxdata.com/influxdb/v2/query-data/execute-queries/influx-cli/) for the export format.
-
-The CSV does not restore InfluxDB authorizations. Create a new token with write access to the restored `apple-health` bucket, update `influx-write-token` in `apps/apple-health-influxdb/credentials.sops.yaml`, and deploy it before accepting uploads. Keep the receiver's `auth-token` unchanged so the iPhone can keep using its existing credentials. Keep plaintext tokens out of terminal output and Git.
 
 ### Uptime Kuma
 

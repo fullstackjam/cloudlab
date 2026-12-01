@@ -31,7 +31,7 @@ def verify(settings):
     body = curl(f"https://whoami.{domain}/")
     if f"Hostname: {expected}\n" not in body:
         raise RuntimeError("Public traffic did not reach the recovered node")
-    for host, path in (("grafana", "/login"), ("home", "/"), ("status", "/"), ("influxdb", "/signin")):
+    for host, path in (("grafana", "/login"), ("home", "/"), ("status", "/")):
         curl(f"https://{host}.{domain}{path}")
     key = base64.b64decode(get("secret", "health-auto-export")["data"]["write-token"]).decode()
     response = json.loads(curl(f"https://health-ingest.{domain}/api/data",

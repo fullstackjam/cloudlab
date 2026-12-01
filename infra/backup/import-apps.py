@@ -1,18 +1,14 @@
 #!/usr/bin/env python3
 """Restore application exports on an isolated node. Credentials arrive on stdin."""
 
-import csv
-import datetime
-import decimal
-import io
 import json
 import os
 from pathlib import Path
-import re
 import shutil
 import sqlite3
 import subprocess
 import sys
+from urllib.parse import urlsplit
 
 KUBE = ["kubectl", "--context", "default", "-n", "apps"]
 HERE = Path(__file__).resolve().parent
@@ -47,43 +43,6 @@ def scale(name, replicas):
         kube("wait", "--for=delete", "pod", "-l", "app=" + name, "--timeout=120s")
 
 
-def influx_records(text):
-    header, types, groups, records = None, [], [], []
-    for row in csv.reader(io.StringIO(text)):
-        if not row:
-            continue
-        if row[0] == "#datatype":
-            types = row
-        elif row[0] == "#group":
-            groups = row
-        elif row[0].startswith("#"):
-            continue
-        elif "_measurement" in row and "_time" in row:
-            header = row
-        else:
-            if header is None:
-                raise ValueError("Missing annotated CSV header")
-            data = dict(zip(header, row))
-            kind = types[header.index("_value")]
-            value = data["_value"]
-            if kind in ("long", "unsignedLong"):
-                value = str(int(value))
-            elif kind == "double":
-                value = str(decimal.Decimal(value).normalize())
-            elif kind == "boolean":
-                value = value.lower()
-            tags = tuple(sorted((key, data[key]) for i, key in enumerate(header)
-                                if key and not key.startswith("_") and key not in ("result", "table")
-                                and i < len(groups) and groups[i] == "true"))
-            match = re.fullmatch(r"(.*T\d\d:\d\d:\d\d)(?:\.(\d+))?Z", data["_time"])
-            if not match:
-                raise ValueError("Expected a UTC timestamp")
-            seconds = int(datetime.datetime.fromisoformat(match[1] + "+00:00").timestamp())
-            stamp = seconds * 10**9 + int((match[2] or "").ljust(9, "0")[:9])
-            records.append((data["_measurement"], tags, data["_field"], kind, value, stamp))
-    return sorted(records)
-
-
 def configure_kuma(settings, mode, count):
     payload = dict(settings, mode=mode, expectedMonitors=count)
     script = (HERE / "configure-kuma.js").read_text()
@@ -101,26 +60,12 @@ def kube_json_exec(target, command, payload):
 def restore(folder, settings):
     os.umask(0o077)
     source = Path(folder)
-    for name in ("apple-health.csv", "health-auto-export.archive.gz", "kuma.db"):
+    for name in ("health-auto-export.archive.gz", "kuma.db"):
         if not (source / name).is_file():
             raise RuntimeError("Missing backup export: " + name)
     # Export snapshots are data-only. A recovered node must not accept writes yet.
-    deployments = json.loads(kube("get", "deployments", "-o", "json"))["items"]
-    if any(item["metadata"]["name"] == "apple-health-ingester" for item in deployments):
-        scale("apple-health-ingester", 0)
     scale("health-auto-export", 0)
     scale("uptime-kuma", 0)
-
-    with (source / "apple-health.csv").open("rb") as csv_file:
-        converted = run([sys.executable, str(HERE / "restore-influxdb.py")], stdin=csv_file)
-    run(KUBE + ["exec", "-i", "deployment/influxdb", "--", "sh", "-ec",
-        'INFLUX_TOKEN="$DOCKER_INFLUXDB_INIT_ADMIN_TOKEN" exec influx write --org cloudlab --bucket apple-health --precision ns'], input=converted)
-    queried = kube("exec", "deployment/influxdb", "--", "sh", "-ec",
-        'INFLUX_TOKEN="$DOCKER_INFLUXDB_INIT_ADMIN_TOKEN" exec influx query --raw --org cloudlab '
-        '\'from(bucket:"apple-health") |> range(start: 1970-01-01T00:00:00Z)\'')
-    expected, actual = influx_records((source / "apple-health.csv").read_text()), influx_records(queried)
-    if expected != actual:
-        raise RuntimeError("InfluxDB records differ from the snapshot")
 
     with (source / "health-auto-export.archive.gz").open("rb") as archive:
         run(KUBE + ["exec", "-i", "health-auto-export-mongo-0", "--", "bash", "-ec",
@@ -137,6 +82,16 @@ def restore(folder, settings):
         (path / name).unlink(missing_ok=True)
     shutil.copy2(source / "kuma.db", path / "kuma.db")
     with sqlite3.connect(path / "kuma.db") as db:
+        if (source / "apple-health.csv").is_file():
+            # Keep monitor history from snapshots taken before the InfluxDB retirement.
+            domain = settings["domain"]
+            for monitor_id, url in db.execute("SELECT id, url FROM monitor WHERE active=1").fetchall():
+                endpoint = urlsplit(url or "")
+                retired_host = endpoint.hostname in {f"influxdb.{domain}", f"health.{domain}"}
+                retired_upload = (endpoint.hostname == f"health-ingest.{domain}"
+                                  and endpoint.path == "/api/healthautoexport/v1/influxdb/ingest")
+                if retired_host or retired_upload:
+                    db.execute("UPDATE monitor SET active=0 WHERE id=?", (monitor_id,))
         monitors = db.execute("SELECT count(*) FROM monitor").fetchone()[0]
         heartbeats = db.execute("SELECT count(*) FROM heartbeat").fetchone()[0]
         if db.execute("SELECT count(*) FROM user").fetchone()[0]:
@@ -152,8 +107,7 @@ def restore(folder, settings):
     scale("uptime-kuma", 1)
     configure_kuma(settings, "configure", monitors)
     scale("health-auto-export", 1)
-    return {"influx_records": len(actual), "influx_exact_match": True,
-            "mongo": mongo, "kuma_monitors": monitors, "kuma_heartbeats": heartbeats}
+    return {"mongo": mongo, "kuma_monitors": monitors, "kuma_heartbeats": heartbeats}
 
 
 if __name__ == "__main__":

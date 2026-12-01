@@ -20,7 +20,6 @@ def module(name, path):
 
 
 recovery = module("recovery", "infra/restore.py")
-imports = module("imports", "infra/backup/import-apps.py")
 
 
 class RecoveryTest(unittest.TestCase):
@@ -37,7 +36,7 @@ class RecoveryTest(unittest.TestCase):
             sync = list(yaml.safe_load_all((repo / files[0]).read_text()))[0]
             self.assertEqual(sync["spec"]["ref"]["branch"], "codex/recovery-test")
             self.assertNotIn("cloudflared", yaml.safe_load((repo / files[1]).read_text())["resources"])
-            self.assertNotIn("apple-health-influxdb", yaml.safe_load((repo / files[2]).read_text())["resources"])
+            self.assertEqual((repo / files[2]).read_text(), (ROOT / files[2]).read_text())
             compactor = next(item for item in yaml.safe_load_all((repo / files[3]).read_text())
                              if item.get("kind") == "Deployment" and item["metadata"]["name"] == "thanos-compactor")
             self.assertEqual(compactor["spec"]["replicas"], 0)
@@ -99,14 +98,6 @@ class RecoveryTest(unittest.TestCase):
         self.assertEqual(len(json.loads(execute.call_args.kwargs["data"])), 2)
         self.assertEqual(environment["FIRST"], "fixture-key")
         self.assertEqual(environment["THIRD"], "fixture-token")
-
-    def test_influx_comparison_ignores_csv_table_ids_but_detects_changed_tags(self):
-        prefix = '#datatype,string,long,dateTime:RFC3339,double,string,string,string\n#group,false,false,false,false,true,true,true\n,result,table,_time,_value,_field,_measurement,source\n'
-        first = prefix + ',,0,2026-01-01T00:00:00Z,1.0,value,steps,watch\n'
-        reordered = prefix + ',,12,2026-01-01T00:00:00.000000000Z,1,value,steps,watch\n'
-        different = reordered.replace(',watch\n', ',phone\n')
-        self.assertEqual(imports.influx_records(first), imports.influx_records(reordered))
-        self.assertNotEqual(imports.influx_records(first), imports.influx_records(different))
 
 
 if __name__ == "__main__":
