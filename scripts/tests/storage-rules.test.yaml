@@ -1,0 +1,40 @@
+rule_files:
+  - storage-rules.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - interval: 1m
+    input_series:
+      - series: node_filesystem_size_bytes{mountpoint="/data",fstype="ext4",instance="node-1"}
+        values: "100x20"
+      - series: node_filesystem_avail_bytes{mountpoint="/data",fstype="ext4",instance="node-1"}
+        values: "25x20"
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: CloudLabDataDiskUsageHigh
+        exp_alerts: []
+
+  - interval: 1m
+    input_series:
+      - series: node_filesystem_size_bytes{mountpoint="/data",fstype="ext4",instance="node-1"}
+        values: "100x25"
+      - series: node_filesystem_avail_bytes{mountpoint="/data",fstype="ext4",instance="node-1"}
+        values: "15x15 25x10"
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: CloudLabDataDiskUsageHigh
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: CloudLabDataDiskUsageHigh
+        exp_alerts:
+          - exp_labels:
+              mountpoint: /data
+              fstype: ext4
+              instance: node-1
+              severity: warning
+            exp_annotations:
+              summary: CloudLab /data usage exceeded 80% for ten minutes
+      - eval_time: 16m
+        alertname: CloudLabDataDiskUsageHigh
+        exp_alerts: []

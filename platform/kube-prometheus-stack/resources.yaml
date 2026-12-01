@@ -211,35 +211,10 @@ spec:
       sidecar:
         datasources:
           resource: both
-          url: http://thanos-query.apps.svc.cluster.local:10902
     prometheus:
-      thanosService:
-        enabled: true
-      thanosServiceMonitor:
-        enabled: true
-        interval: 30s
-        relabelings:
-        - targetLabel: job
-          replacement: thanos-sidecar
       prometheusSpec:
-        retention: 3d
+        retention: 7d
         retentionSize: 8GB
-        disableCompaction: true
-        thanos:
-          image: quay.io/thanos/thanos:v0.42.5
-          version: v0.42.5
-          objectStorageConfig:
-            existingSecret:
-              name: thanos-objstore
-              key: objstore.yml
-          additionalArgs:
-          - name: shipper.upload-compacted
-          resources:
-            requests:
-              cpu: 50m
-              memory: 128Mi
-            limits:
-              memory: 512Mi
         resources:
           requests:
             memory: 512Mi
