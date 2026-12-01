@@ -55,30 +55,133 @@ spec:
       plugins:
       - yesoreyeram-infinity-datasource@4.1.6
       extraInitContainers:
-      - name: configure-heart-rate-panel
+      - name: sync-healthyapps-dashboards
         image: node:22-bookworm-slim@sha256:e9f565d32859f0cbfb52125eafe8be39390f24dac302dc3cdf566e8ba3ab21ee
         command: ["node", "-e"]
         args:
         - |
+          const crypto = require('node:crypto');
           const fs = require('node:fs');
-          const path = '/dashboards/health-metrics.json';
-          const dashboard = JSON.parse(fs.readFileSync(path, 'utf8'));
-          const panel = dashboard.panels.find(p => p.id === 2 && p.title === 'Heart Rate');
-          const query = panel.targets[0];
-          // Individual readings have equal Min, Avg and Max, so candles have zero height.
-          panel.type = 'timeseries';
-          panel.options = {
-            legend: { showLegend: true, displayMode: 'list', placement: 'bottom' },
-            tooltip: { mode: 'single', sort: 'none' },
+          const path = require('node:path');
+
+          const revision = 'd0f3a78e17aeb2e01fb7da89a4bf25f67057fc0e';
+          const files = {
+            'health-metrics.json': '83a85191a33bad93b452c4a9f15c6d190d4e0dbd3a64139eed0e2c4c4f21649c',
+            'workout-details.json': '6d5696e1f97d9bd6e44a5491b42dd4134dfc20155356a41c05dcc85ece35f105',
+            'workouts-table.json': 'e9754e96ef51bed850f9a100a8afe6a7a3627eee8bbb2d0498f6beed710ff088',
           };
-          panel.fieldConfig.defaults.unit = 'bpm';
-          panel.fieldConfig.defaults.color = { mode: 'palette-classic' };
-          query.columns = query.columns.filter(c => c.selector === 'date' || c.selector === 'Avg');
-          fs.writeFileSync(path, JSON.stringify(dashboard));
+          const patchVersion = 'heart-rate-timeseries-v1';
+          const sha256 = (data) => crypto.createHash('sha256').update(data).digest('hex');
+          const cacheKey = sha256(JSON.stringify({ revision, files, patchVersion }));
+          const dashboardsDir = process.env.DASHBOARDS_DIR || '/var/lib/grafana/dashboards';
+          const targetDir = path.join(dashboardsDir, 'healthyapps');
+          const statePath = path.join(dashboardsDir, '.healthyapps-state.json');
+          const baseUrl = (
+            process.env.UPSTREAM_BASE_URL ||
+            `https://raw.githubusercontent.com/HealthyApps/health-auto-export-server/${revision}/dashboard-examples`
+          ).replace(/\/+$/, '');
+
+          function cacheValid() {
+            try {
+              const state = JSON.parse(fs.readFileSync(statePath, 'utf8'));
+              if (!state || state.cacheKey !== cacheKey || !state.outputs) return false;
+              for (const name of Object.keys(files)) {
+                const expected = state.outputs[name];
+                if (typeof expected !== 'string') return false;
+                if (sha256(fs.readFileSync(path.join(targetDir, name))) !== expected) return false;
+              }
+              return true;
+            } catch {
+              return false;
+            }
+          }
+
+          async function fetchWithRetry(url) {
+            let lastError;
+            for (let attempt = 1; attempt <= 3; attempt++) {
+              try {
+                const response = await fetch(url, {
+                  headers: { Accept: 'application/json' },
+                  signal: AbortSignal.timeout(60000),
+                });
+                if (!response.ok) throw new Error(`Download failed (${response.status}): ${url}`);
+                return Buffer.from(await response.arrayBuffer());
+              } catch (error) {
+                lastError = error;
+                if (attempt < 3) await new Promise((resolve) => setTimeout(resolve, 250 * attempt));
+              }
+            }
+            throw lastError;
+          }
+
+          function transformDashboard(name, rawText) {
+            let text = rawText;
+            if (name === 'workouts-table.json') {
+              text = text
+                .split('\n')
+                .map((line) =>
+                  /-- .* --/.test(line)
+                    ? line
+                    : line.replace(/\$\{?DS_INFINITY-DATASOURCE-SERVER-INTERNAL\}?/g, 'bee4k1otx5urkf'),
+                )
+                .join('\n');
+            }
+            const dashboard = JSON.parse(text);
+            if (name === 'health-metrics.json') {
+              const panel = (dashboard.panels || []).find((p) => p.id === 2 && p.title === 'Heart Rate');
+              if (!panel || !panel.targets || !panel.targets[0]) {
+                throw new Error('Expected Heart Rate panel was not found in health-metrics.json');
+              }
+              const query = panel.targets[0];
+              // Individual readings have equal Min, Avg and Max, so candles have zero height.
+              panel.type = 'timeseries';
+              panel.options = {
+                legend: { showLegend: true, displayMode: 'list', placement: 'bottom' },
+                tooltip: { mode: 'single', sort: 'none' },
+              };
+              panel.fieldConfig.defaults.unit = 'bpm';
+              panel.fieldConfig.defaults.color = { mode: 'palette-classic' };
+              query.columns = query.columns.filter((c) => c.selector === 'date' || c.selector === 'Avg');
+              return Buffer.from(JSON.stringify(dashboard), 'utf8');
+            }
+            return Buffer.from(text, 'utf8');
+          }
+
+          function writeAtomic(destination, content) {
+            const temp = path.join(dashboardsDir, `.tmp-${path.basename(destination)}-${process.pid}`);
+            try {
+              fs.writeFileSync(temp, content);
+              fs.renameSync(temp, destination);
+            } catch (error) {
+              fs.rmSync(temp, { force: true });
+              throw error;
+            }
+          }
+
+          (async () => {
+            fs.mkdirSync(targetDir, { recursive: true });
+            if (cacheValid()) return;
+            const rendered = {};
+            for (const [name, expectedSha] of Object.entries(files)) {
+              const body = await fetchWithRetry(`${baseUrl}/${name}`);
+              if (sha256(body) !== expectedSha) {
+                throw new Error(`Unexpected SHA256 checksum for ${name}`);
+              }
+              rendered[name] = transformDashboard(name, body.toString('utf8'));
+            }
+            const outputs = {};
+            for (const [name, content] of Object.entries(rendered)) {
+              writeAtomic(path.join(targetDir, name), content);
+              outputs[name] = sha256(content);
+            }
+            writeAtomic(statePath, Buffer.from(JSON.stringify({ cacheKey, outputs }, null, 2), 'utf8'));
+          })().catch((error) => {
+            console.error(error && error.message ? error.message : error);
+            process.exit(1);
+          });
         volumeMounts:
         - name: storage
-          mountPath: /dashboards
-          subPath: dashboards/healthyapps
+          mountPath: /var/lib/grafana
         securityContext:
           allowPrivilegeEscalation: false
           readOnlyRootFilesystem: true
@@ -95,18 +198,6 @@ spec:
             type: file
             options:
               path: /var/lib/grafana/dashboards/healthyapps
-      defaultCurlOptions: "-fsSL --retry 3"
-      dashboards:
-        healthyapps:
-          health-metrics:
-            url: https://raw.githubusercontent.com/HealthyApps/health-auto-export-server/d0f3a78e17aeb2e01fb7da89a4bf25f67057fc0e/dashboard-examples/health-metrics.json
-          workout-details:
-            url: https://raw.githubusercontent.com/HealthyApps/health-auto-export-server/d0f3a78e17aeb2e01fb7da89a4bf25f67057fc0e/dashboard-examples/workout-details.json
-          workouts-table:
-            url: https://raw.githubusercontent.com/HealthyApps/health-auto-export-server/d0f3a78e17aeb2e01fb7da89a4bf25f67057fc0e/dashboard-examples/workouts-table.json
-            datasource:
-            - name: DS_INFINITY-DATASOURCE-SERVER-INTERNAL
-              value: bee4k1otx5urkf
       admin:
         existingSecret: grafana-admin
         userKey: admin-user
