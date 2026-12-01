@@ -4,7 +4,7 @@ Health Auto Export on the iPhone sends health metrics and workouts to the same u
 
 ## Official Health Auto Export dashboards
 
-Grafana's **Health Auto Export** folder contains the official **Health Metrics**, **Workouts Table**, and **Workout Details** dashboards. They use Infinity to query the `health-auto-export` HTTP API, which stores incoming data in MongoDB inside the cluster. The service code and dashboards are fetched from a pinned upstream Git commit during deployment. See the [official setup guide](https://github.com/HealthyApps/health-auto-export-server#setup-guide).
+Grafana's **Health Auto Export** folder contains the official **Health Metrics**, **Workouts Table**, and **Workout Details** dashboards. They use Infinity to query the `health-auto-export` HTTP API, which stores incoming data in MongoDB inside the cluster. The service code and dashboards are fetched from a pinned upstream Git commit, verified against SHA256 checksums, and cached on persistent local storage (Grafana's volume and the rebuildable `health-auto-export-build-cache` PVC) so routine Pod restarts do not require upstream downloads. See the [official setup guide](https://github.com/HealthyApps/health-auto-export-server#setup-guide).
 
 Prepare the following two SOPS Secrets before the first deployment. Put receiver credentials in `apps/health-auto-export` and Grafana data source credentials in `platform/kube-prometheus-stack`. Add each file to its directory's `kustomization.yaml`. The apps and platform sync entries decrypt their respective Secrets.
 
@@ -31,4 +31,4 @@ datasources:
 
 On the iPhone, create separate **Health Metrics** and **Workouts** automations, both pointing to `https://health-ingest.<domain>/api/data`. Use JSON for both and set `api-key` to the write token. Start with **Manual Upload** for a short time range, then check the corresponding dashboard.
 
-The public endpoint forwards only `POST /api/data`. Grafana uses the read token to query the official service inside the cluster. MongoDB uses a single-node persistent volume. Its application database is included in the scheduled host backup, encrypted, and uploaded to COS alongside Kuma data. See the [backup guide](backups.md) for recovery steps.
+The public endpoint forwards only `POST /api/data`. Grafana uses the read token to query the official service inside the cluster. MongoDB uses a single-node persistent volume. Its application database is included in the scheduled host backup, encrypted, and uploaded to COS alongside Kuma data; the `health-auto-export-build-cache` PVC is a rebuildable build cache and does not need to be backed up. See the [backup guide](backups.md) for recovery steps.

@@ -58,7 +58,7 @@ The reference deployment uses Ubuntu 24.04 and single-node k3s. The data disk is
 
 [Validate CI](.github/workflows/validate.yml) scans for credentials and runs this script on pull requests and pushes to `main`. The script checks shell syntax, YAML, file references, and SOPS file rules; validates OpenTofu; renders all Kustomize entry points and Helm charts; validates resources against their CRD schemas; and runs Kuma export and Thanos alert rule tests.
 
-Tool versions are OpenTofu 1.13.9, Kustomize 5.8.3, Helm 3.19.2, Flux 2.9.6, kubeconform 0.8.0, promtool 3.16.0, Python 3, and PyYAML. Credential operations use SOPS 3.13.3 and age 1.3.2. See the CI workflow for installation and checksum verification. Validation needs network access to download providers, charts, and schemas.
+Tool versions are OpenTofu 1.13.9, Kustomize 5.8.3, Helm 3.19.2, Flux 2.9.6, kubeconform 0.8.0, promtool 3.16.0, Node.js, Python 3, and PyYAML. Credential operations use SOPS 3.13.3 and age 1.3.2. See the CI workflow for installation and checksum verification. Validation needs network access to download providers, charts, and schemas.
 
 For directory changes, also compare rendered objects and Flux ownership before and after the change. Changes that affect deployment behavior need live service checks after static validation. See [AGENTS.md](AGENTS.md) for contributor instructions.
 

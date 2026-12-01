@@ -34,12 +34,18 @@ with tempfile.TemporaryDirectory(prefix="cloudlab-validate-") as directory:
         settings = yaml.safe_load((ROOT / "infra/flux/settings.yaml").read_text())[
             "data"
         ]
+        substitutes = (
+            name == "apps"
+            or name.startswith("apps/")
+            or name == "platform"
+            or (name.startswith("platform/") and name != "platform/traefik/crds")
+        )
         for index, obj in enumerate(resources):
-            annotations = obj.get("metadata", {}).get("annotations", {})
+            annotations = obj.get("metadata", {}).get("annotations") or {}
             serialized = yaml.safe_dump(obj)
             if (
-                annotations.get("kustomize.toolkit.fluxcd.io/substitute") != "disabled"
-                and "${CLOUDLAB_DOMAIN}" in serialized
+                substitutes
+                and annotations.get("kustomize.toolkit.fluxcd.io/substitute") != "disabled"
             ):
                 resources[index] = yaml.safe_load(
                     subprocess.check_output(
