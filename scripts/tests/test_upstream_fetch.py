@@ -1,10 +1,13 @@
 from contextlib import contextmanager
 import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import io
 import json
 import os
 from pathlib import Path
+import stat
 import subprocess
+import tarfile
 import tempfile
 import threading
 import unittest
@@ -14,6 +17,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 PINNED_REVISION = "d0f3a78e17aeb2e01fb7da89a4bf25f67057fc0e"
+SERVER_TARBALL_DIGEST = "2762d6a6ccd51ee11d9c8013b59a4b3462bcfe1d3c4ce07927f0b1faefe92c7b"
 DASHBOARD_DIGESTS = {
     "health-metrics.json": "83a85191a33bad93b452c4a9f15c6d190d4e0dbd3a64139eed0e2c4c4f21649c",
     "workout-details.json": "6d5696e1f97d9bd6e44a5491b42dd4134dfc20155356a41c05dcc85ece35f105",
@@ -262,6 +266,261 @@ class GrafanaDashboardSyncTest(unittest.TestCase):
                 result = self.run_sync_script(root, base_url, payloads)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(requests.count("health-metrics.json"), 2)
+
+
+def synthetic_server_tarball(extra_file=None):
+    buf = io.BytesIO()
+    prefix = f"health-auto-export-server-{PINNED_REVISION}/server"
+    controller = (
+        "export function ingest(metrics: unknown) {\n"
+        "  console.log(metrics);\n"
+        "  try {\n"
+        "    return true;\n"
+        "  } catch (error) {\n"
+        "    console.error('Failed to ingest', error);\n"
+        "  }\n"
+        "}\n"
+    ).encode("utf-8")
+    files = {
+        f"{prefix}/package.json": b'{"name":"synthetic-server"}\n',
+        f"{prefix}/.nvmrc": b"22\n",
+        f"{prefix}/src/controllers/ingest.ts": controller,
+    }
+    if extra_file:
+        files[f"{prefix}/{extra_file[0]}"] = extra_file[1]
+    with tarfile.open(fileobj=buf, mode="w:gz") as tar:
+        for member_name, content in files.items():
+            info = tarfile.TarInfo(name=member_name)
+            info.size = len(content)
+            tar.addfile(info, io.BytesIO(content))
+    return buf.getvalue()
+
+
+def make_yarn_stub(bin_dir: Path, log_file: Path, fail: bool = False):
+    yarn = bin_dir / "yarn"
+    if fail:
+        body = (
+            "#!/bin/sh\n"
+            f'printf "%s\\n" "$*" >> "{log_file}"\n'
+            "echo 'yarn should not run' >&2\n"
+            "exit 99\n"
+        )
+    else:
+        body = (
+            "#!/bin/sh\n"
+            "set -eu\n"
+            f'printf "%s\\n" "$*" >> "{log_file}"\n'
+            'if [ "$1" = "install" ]; then\n'
+            "  mkdir -p node_modules\n"
+            '  echo "ok" > node_modules/.installed\n'
+            'elif [ "$1" = "build" ]; then\n'
+            "  mkdir -p dist\n"
+            '  echo "console.log(1);" > dist/app.js\n'
+            "fi\n"
+        )
+    yarn.write_text(body)
+    yarn.chmod(yarn.stat().st_mode | stat.S_IXUSR)
+
+
+class HealthAutoExportBuildCacheTest(unittest.TestCase):
+    def load_resources(self):
+        return [
+            doc
+            for doc in yaml.safe_load_all(
+                (ROOT / "apps/health-auto-export/resources.yaml").read_text()
+            )
+            if doc
+        ]
+
+    def get_prepare_script(self):
+        docs = self.load_resources()
+        deployment = next(d for d in docs if d["kind"] == "Deployment")
+        init_container = deployment["spec"]["template"]["spec"]["initContainers"][0]
+        self.assertEqual(init_container["name"], "prepare-server")
+        return init_container["args"][0]
+
+    def run_prepare(
+        self,
+        server_dir: Path,
+        tmp_dir: Path,
+        tarball_url: str,
+        expected_digest: str,
+        bin_dir: Path,
+        script_mutator=None,
+    ):
+        script = self.get_prepare_script()
+        self.assertIn(SERVER_TARBALL_DIGEST, script)
+        script = script.replace(SERVER_TARBALL_DIGEST, expected_digest)
+        if script_mutator:
+            script = script_mutator(script)
+        env = dict(
+            os.environ,
+            PATH=f"{bin_dir}:{os.environ['PATH']}",
+            SERVER_DIR=str(server_dir),
+            TMP_DIR=str(tmp_dir),
+            UPSTREAM_TARBALL_URL=tarball_url,
+        )
+        return subprocess.run(
+            ["/bin/sh", "-ec", script],
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    def test_manifest_uses_recreate_and_build_cache_pvc(self):
+        docs = self.load_resources()
+        deployment = next(d for d in docs if d["kind"] == "Deployment")
+        self.assertEqual(deployment["spec"]["strategy"]["type"], "Recreate")
+
+        pod_spec = deployment["spec"]["template"]["spec"]
+        server_vol = next(v for v in pod_spec["volumes"] if v["name"] == "server")
+        self.assertEqual(
+            server_vol["persistentVolumeClaim"]["claimName"],
+            "health-auto-export-build-cache",
+        )
+        self.assertNotIn("emptyDir", server_vol)
+
+        server_container = next(c for c in pod_spec["containers"] if c["name"] == "server")
+        server_mount = next(m for m in server_container["volumeMounts"] if m["name"] == "server")
+        self.assertEqual(server_mount["mountPath"], "/server")
+        self.assertTrue(server_mount["readOnly"])
+
+        pvc = next(
+            (
+                d
+                for d in docs
+                if d["kind"] == "PersistentVolumeClaim"
+                and d["metadata"]["name"] == "health-auto-export-build-cache"
+            ),
+            None,
+        )
+        self.assertIsNotNone(pvc)
+        self.assertEqual(pvc["metadata"]["namespace"], "apps")
+        self.assertEqual(pvc["spec"]["storageClassName"], "local-path")
+        self.assertEqual(pvc["spec"]["accessModes"], ["ReadWriteOnce"])
+        self.assertEqual(pvc["spec"]["resources"]["requests"]["storage"], "1Gi")
+
+        script = self.get_prepare_script()
+        self.assertIn(PINNED_REVISION, script)
+        self.assertIn(SERVER_TARBALL_DIGEST, script)
+
+    def test_cold_build_strips_sensitive_logs_and_warm_restart_skips_network_and_yarn(self):
+        tarball = synthetic_server_tarball()
+        digest = sha256_hex(tarball)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            server_dir = root / "server"
+            server_dir.mkdir()
+            tmp_dir = root / "tmp"
+            tmp_dir.mkdir()
+            bin_dir = root / "bin"
+            bin_dir.mkdir()
+            yarn_log = root / "yarn.log"
+            make_yarn_stub(bin_dir, yarn_log, fail=False)
+
+            with fixture_http_server({"archive.tar.gz": tarball}) as (base_url, requests):
+                cold = self.run_prepare(
+                    server_dir, tmp_dir, f"{base_url}/archive.tar.gz", digest, bin_dir
+                )
+                self.assertEqual(cold.returncode, 0, cold.stderr)
+                self.assertEqual(requests, ["archive.tar.gz"])
+
+            ingest = (server_dir / "src/controllers/ingest.ts").read_text()
+            self.assertNotIn("console.log(metrics);", ingest)
+            self.assertNotIn(", error);", ingest)
+            self.assertIn("console.error('Failed to ingest');", ingest)
+            self.assertTrue((server_dir / ".nvmrc").is_file())
+            self.assertTrue((server_dir / ".cloudlab-build-key").is_file())
+            self.assertEqual(
+                yarn_log.read_text().splitlines(),
+                [
+                    "install --frozen-lockfile --non-interactive --network-timeout 60000",
+                    "build",
+                ],
+            )
+
+            # Warm restart must skip both HTTP download and yarn.
+            warm_log = root / "warm-yarn.log"
+            make_yarn_stub(bin_dir, warm_log, fail=True)
+            warm = self.run_prepare(
+                server_dir, tmp_dir, "http://127.0.0.1:1/archive.tar.gz", digest, bin_dir
+            )
+            self.assertEqual(warm.returncode, 0, warm.stderr)
+            self.assertFalse(warm_log.exists())
+
+    def test_interrupted_build_without_key_or_artifacts_rebuilds_cleanly(self):
+        tarball = synthetic_server_tarball()
+        digest = sha256_hex(tarball)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            server_dir = root / "server"
+            server_dir.mkdir()
+            tmp_dir = root / "tmp"
+            tmp_dir.mkdir()
+            bin_dir = root / "bin"
+            bin_dir.mkdir()
+            yarn_log = root / "yarn.log"
+            make_yarn_stub(bin_dir, yarn_log, fail=False)
+
+            # Review Focus #4: partial files without build key + lost+found sentinel.
+            (server_dir / "stale.txt").write_text("leftover")
+            (server_dir / "lost+found").mkdir()
+            (server_dir / "lost+found/keep").write_text("sentinel")
+
+            with fixture_http_server({"archive.tar.gz": tarball}) as (base_url, _):
+                rebuilt = self.run_prepare(
+                    server_dir, tmp_dir, f"{base_url}/archive.tar.gz", digest, bin_dir
+                )
+                self.assertEqual(rebuilt.returncode, 0, rebuilt.stderr)
+
+            self.assertFalse((server_dir / "stale.txt").exists())
+            self.assertTrue((server_dir / "lost+found/keep").is_file())
+            self.assertTrue((server_dir / "dist/app.js").is_file())
+
+            # Valid key but missing dist/app.js must also trigger a clean rebuild.
+            (server_dir / "dist/app.js").unlink()
+            with fixture_http_server({"archive.tar.gz": tarball}) as (base_url, requests):
+                repaired = self.run_prepare(
+                    server_dir, tmp_dir, f"{base_url}/archive.tar.gz", digest, bin_dir
+                )
+                self.assertEqual(repaired.returncode, 0, repaired.stderr)
+                self.assertEqual(requests, ["archive.tar.gz"])
+            self.assertTrue((server_dir / "dist/app.js").is_file())
+
+    def test_checksum_mismatch_after_key_invalidation_leaves_no_valid_key(self):
+        tarball = synthetic_server_tarball()
+        digest = sha256_hex(tarball)
+        tampered = synthetic_server_tarball(extra_file=("extra.txt", b"tampered"))
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            server_dir = root / "server"
+            server_dir.mkdir()
+            tmp_dir = root / "tmp"
+            tmp_dir.mkdir()
+            bin_dir = root / "bin"
+            bin_dir.mkdir()
+            yarn_log = root / "yarn.log"
+            make_yarn_stub(bin_dir, yarn_log, fail=False)
+
+            with fixture_http_server({"archive.tar.gz": tarball}) as (base_url, _):
+                initial = self.run_prepare(
+                    server_dir, tmp_dir, f"{base_url}/archive.tar.gz", digest, bin_dir
+                )
+                self.assertEqual(initial.returncode, 0, initial.stderr)
+            self.assertTrue((server_dir / ".cloudlab-build-key").is_file())
+
+            # Review Focus #5: simulate upgrade (different key) with tampered tarball.
+            with fixture_http_server({"archive.tar.gz": tampered}) as (base_url, _):
+                failed = self.run_prepare(
+                    server_dir,
+                    tmp_dir,
+                    f"{base_url}/archive.tar.gz",
+                    "0" * 64,
+                    bin_dir,
+                )
+            self.assertNotEqual(failed.returncode, 0)
+            self.assertFalse((server_dir / ".cloudlab-build-key").exists())
 
 
 if __name__ == "__main__":
