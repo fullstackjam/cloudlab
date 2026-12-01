@@ -5,7 +5,6 @@ import base64
 import json
 import subprocess
 import sys
-import time
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -51,8 +50,8 @@ def verify(settings):
         raise RuntimeError("Grafana has not loaded all provisioned dashboards")
     sources = api("monitoring-grafana", 80, "/api/datasources", headers)
     metrics = [source for source in sources if source["type"] == "prometheus"]
-    if len(metrics) != 1 or metrics[0]["url"] != "http://thanos-query.apps.svc.cluster.local:10902":
-        raise RuntimeError("Grafana must have one Prometheus datasource pointing to Thanos Query")
+    if len(metrics) != 1 or metrics[0]["url"].rstrip("/") != "http://monitoring-kube-prometheus-prometheus.apps:9090":
+        raise RuntimeError("Grafana must have one Prometheus datasource pointing to local Prometheus")
     official = {"Health Metrics", "Workouts Table", "Workout Details"}
     loaded = {dashboard["title"] for dashboard in dashboards if dashboard.get("folderTitle") == "Health Auto Export"}
     if not official.issubset(loaded):
@@ -70,18 +69,11 @@ def verify(settings):
         raise RuntimeError("Official Health Auto Export API returned fewer records than the restore")
     report["health_step_count_documents"] = len(values)
 
-    query = urllib.parse.urlencode({"query": "up", "partial_response": "false"})
-    recent = api("thanos-query", 10902, "/api/v1/query?" + query)
-    if recent.get("status") != "success" or not recent["data"]["result"] or recent.get("warnings"):
-        raise RuntimeError("Thanos recent query failed or returned a partial result")
-    end = int(time.time()) - 7200
-    query = urllib.parse.urlencode({"query": "up", "start": end - 86400, "end": end, "step": 1800,
-                                   "partial_response": "false", "storeMatch[]": '{__address__="thanos-store.apps.svc.cluster.local:10901"}'})
-    historical = api("thanos-query", 10902, "/api/v1/query_range?" + query)
-    if historical.get("status") != "success" or historical.get("warnings") or not historical["data"]["result"]:
-        raise RuntimeError("No historical metrics could be read from COS through Store Gateway")
-    report["historical_series"] = len(historical["data"]["result"])
-    report["historical_query_no_partial_results"] = True
+    query = urllib.parse.urlencode({"query": "up"})
+    recent = api("monitoring-kube-prometheus-prometheus", 9090, "/api/v1/query?" + query)
+    if recent.get("status") != "success" or not recent["data"]["result"]:
+        raise RuntimeError("Prometheus recent query failed")
+    report["prometheus_up_series"] = len(recent["data"]["result"])
 
     script = (Path(__file__).parent / "configure-kuma.js").read_text()
     payload = dict(settings["kuma"], mode="verify", expectedMonitors=settings["data_report"]["kuma_monitors"])

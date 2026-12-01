@@ -116,7 +116,7 @@ For a new deployment, follow the [SOPS steps](secrets.md#encrypt-and-commit-secr
 
 If copying an already deployed repository into a different GitHub repository, replace `infra/flux/flux-system/gotk-components.yaml` and `gotk-sync.yaml` in the copy with comment-only placeholders. Generate encrypted Secrets using the new deployment's age public key and credentials. Push these changes before bootstrap generates controller and sync manifests for the new repository. A cluster rebuild using the original repository keeps the existing committed sync manifests.
 
-Use the [monitoring guide](monitoring.md) to prepare Thanos COS credentials and Alertmanager notification settings. To enable the official Health Auto Export service, also prepare MongoDB, API, and Grafana data source credentials using its [setup guide](apple-health.md#official-health-auto-export-dashboards). Encrypt all Secrets with this deployment's age public key.
+Use the [monitoring guide](monitoring.md) to prepare Alertmanager notification settings. To enable the official Health Auto Export service, also prepare MongoDB, API, and Grafana data source credentials using its [setup guide](apple-health.md#official-health-auto-export-dashboards). Encrypt all Secrets with this deployment's age public key.
 
 ## 5. Run Flux bootstrap once
 

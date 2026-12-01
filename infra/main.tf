@@ -47,11 +47,14 @@ resource "tencentcloud_cos_bucket" "backups" {
   versioning_enable = true
   force_clean       = false
   lifecycle { prevent_destroy = true }
-  # Restic manages live objects; expire only deleted object versions here.
+  # Restic manages live objects; expire only deleted object versions, expired
+  # delete markers, and incomplete multipart uploads here.
   lifecycle_rules {
     id            = "restic-noncurrent-35d"
     filter_prefix = "restic/"
     non_current_expiration { non_current_days = 35 }
+    expiration { delete_marker = true }
+    abort_incomplete_multipart_upload { days_after_initiation = 7 }
   }
 }
 resource "cloudflare_zero_trust_tunnel_cloudflared" "cloudlab" {

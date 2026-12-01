@@ -81,18 +81,6 @@ def isolate(repo, branch):
     if "cloudflared" in document["resources"]:
         document["resources"].remove("cloudflared")
     file.write_text(yaml.safe_dump(document, sort_keys=False))
-    file = repo / "platform/thanos/resources.yaml"
-    documents = list(yaml.safe_load_all(file.read_text()))
-    for document in documents:
-        if document.get("kind") == "Deployment" and document["metadata"]["name"] == "thanos-compactor":
-            document["spec"]["replicas"] = 0
-    file.write_text(yaml.safe_dump_all(documents, sort_keys=False))
-    file = repo / "platform/kube-prometheus-stack/resources.yaml"
-    document = yaml.safe_load(file.read_text())
-    thanos = document["spec"]["values"]["prometheus"]["prometheusSpec"]["thanos"]
-    thanos.pop("objectStorageConfig", None)
-    thanos.pop("additionalArgs", None)
-    file.write_text(yaml.safe_dump(document, sort_keys=False))
 
 
 class Recovery:
@@ -305,7 +293,7 @@ kubectl --context default -n flux-system scale deployment kustomize-controller h
 systemctl stop cloudlab-backup.timer
 kubectl --context default -n infra scale deployment cloudflared --replicas=0
 kubectl --context default -n infra wait --for=delete pod -l app=cloudflared --timeout=90s
-kubectl --context default -n apps scale deployment health-auto-export uptime-kuma thanos-compactor monitoring-kube-prometheus-operator --replicas=0
+kubectl --context default -n apps scale deployment health-auto-export uptime-kuma monitoring-kube-prometheus-operator --replicas=0
 kubectl --context default -n apps wait --for=delete pod -l app=kube-prometheus-stack-operator --timeout=90s
 kubectl --context default -n apps wait --for=delete pod -l app=health-auto-export --timeout=120s
 kubectl --context default -n apps scale statefulset prometheus-monitoring-kube-prometheus-prometheus alertmanager-monitoring-kube-prometheus-alertmanager --replicas=0
@@ -317,7 +305,6 @@ systemctl start cloudlab-backup.service
             self.data()
             self.verify()
 
-        self.ssh("python3 /opt/cloudlab-restore/reset-staging-metrics.py")
         recovery_branch = self.state["branch"]
         command(["git", "fetch", "origin", "main"], cwd=self.repo)
         command(["git", "checkout", "-B", "main", "origin/main"], cwd=self.repo)

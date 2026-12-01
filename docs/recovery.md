@@ -62,9 +62,9 @@ python3 infra/restore.py \
 The default workflow runs four phases:
 
 1. `prepare`: mount the verified disk, install k3s, and check node readiness.
-2. `bootstrap`: create and push a temporary recovery branch, set its Flux source before bootstrap, validate every SOPS file, and install Flux. The branch disables cloudflared, the Thanos Compactor, Sidecar uploads, and alert delivery.
+2. `bootstrap`: create and push a temporary recovery branch, set its Flux source before bootstrap, validate every SOPS file, and install Flux. The branch disables cloudflared and alert delivery.
 3. `data`: select a restic snapshot, restore the MongoDB and Kuma exports, recreate the Kuma administrator and ntfy notification, and reassign monitor ownership.
-4. `verify`: check Pod readiness, Grafana login and provisioned dashboards, the official Health Auto Export read API, Kuma login and monitor visibility, recent metrics, and a Store Gateway-only query of historical COS metrics.
+4. `verify`: check Pod readiness, Grafana login and provisioned dashboards, the official Health Auto Export read API, Kuma login and monitor visibility, and local Prometheus metrics.
 
 `--snapshot ID` selects a specific backup. Otherwise the script selects the newest snapshot tagged `cloudlab` for host `cloudlab` and records its full ID. MongoDB uses authenticated `mongorestore --stopOnError` and reports collection and index counts. Kuma reports monitor and history counts and checks the authenticated monitor list.
 
@@ -85,11 +85,11 @@ python3 infra/restore.py \
   --phase activate --source-host "$CLOUDLAB_SOURCE"
 ```
 
-The script checks that the source is a different machine watching the same repository. It stops the source's reconciliation, public connector, application writers, metrics writers, and notifications, then takes a final backup. It imports that snapshot into the target, then updates the temporary branch’s own Flux source to `main` before changing the live source. This prevents an older reconciliation from switching the cluster back to the temporary branch. This causes a service interruption during the final backup, restore, and reconciliation.
+The script checks that the source is a different machine watching the same repository. It stops the source's reconciliation, public connector, application writers, and notifications, then takes a final backup. It imports that snapshot into the target, then updates the temporary branch’s own Flux source to `main` before changing the live source. This prevents an older reconciliation from switching the cluster back to the temporary branch. This causes a service interruption during the final backup, restore, and reconciliation.
 
-If the old node is confirmed stopped or lost, use `--source-unavailable` instead of `--source-host`. This is an assertion about the old node's actual state, not a shortcut around checking it. Never run two Compactors or two Sidecars with the same external labels against the same object prefix.
+If the old node is confirmed stopped or lost, use `--source-unavailable` instead of `--source-host`. This is an assertion about the old node's actual state, not a shortcut around checking it.
 
-The activation phase removes the target's isolated Prometheus samples before enabling uploads, so they cannot overlap with production blocks in COS. It does not copy the source's unuploaded Prometheus head or WAL. Metrics collected since the last uploaded block can be missing after cutover; the normal block interval is two hours. If those samples must be preserved, plan a stopped TSDB transfer instead of using this workflow unchanged.
+Local Prometheus metrics are not backed up to COS, so the recovered node starts with fresh local Prometheus history.
 
 Activation waits for Flux to apply the current `main` revision, checks public endpoints against the target's whoami Pod, and submits an authenticated empty Health Auto Export batch. It also sends a clearly named Alertmanager test alert and checks that it arrives at ntfy. It runs a COS backup on the target and enables the backup timer only after that job succeeds.
 

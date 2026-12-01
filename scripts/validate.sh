@@ -46,10 +46,10 @@ import yaml
 
 with tempfile.TemporaryDirectory(prefix='cloudlab-alerts-') as directory:
     work = Path(directory)
-    release = yaml.safe_load(Path('platform/kube-prometheus-stack/thanos-monitoring.yaml').read_text())
-    rules = release['spec']['values']['additionalPrometheusRulesMap']['cloudlab-thanos']
-    (work / 'thanos-rules.yaml').write_text(yaml.safe_dump(rules))
-    (work / 'tests.yaml').write_text(Path('scripts/tests/thanos-rules.test.yaml').read_text())
+    release = yaml.safe_load(Path('platform/kube-prometheus-stack/resources.yaml').read_text())
+    rules = release['spec']['values']['additionalPrometheusRulesMap']['cloudlab-storage']
+    (work / 'storage-rules.yaml').write_text(yaml.safe_dump(rules))
+    (work / 'tests.yaml').write_text(Path('scripts/tests/storage-rules.test.yaml').read_text())
     subprocess.run(['promtool', 'test', 'rules', str(work / 'tests.yaml')], check=True)
 PY
 python3 -B -m unittest discover -s scripts/tests -p 'test_*.py'

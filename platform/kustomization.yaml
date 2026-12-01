@@ -5,4 +5,3 @@ resources:
 - traefik
 - cloudflared
 - kube-prometheus-stack
-- thanos

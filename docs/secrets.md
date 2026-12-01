@@ -1,6 +1,6 @@
 # Credentials and SOPS
 
-Git stores only SOPS ciphertext and examples. Keep plaintext credentials, age private keys, kubeconfig, and OpenTofu state in a credential vault or a local directory with restricted access. Use separate credentials with the required permissions for CVM management, COS bucket management, backups, and Thanos.
+Git stores only SOPS ciphertext and examples. Keep plaintext credentials, age private keys, kubeconfig, and OpenTofu state in a credential vault or a local directory with restricted access. Use separate credentials with the required permissions for CVM management, COS bucket management, and backups.
 
 ## Deployment credentials
 
@@ -13,7 +13,6 @@ Git stores only SOPS ciphertext and examples. Keep plaintext credentials, age pr
 | CVM and security groups | `TENCENTCLOUD_SECRET_ID`, `TENCENTCLOUD_SECRET_KEY` |
 | COS bucket management | `TF_VAR_cos_secret_id`, `TF_VAR_cos_secret_key` |
 | COS backups | Object listing, read, write, delete, and multipart upload permissions for the backup prefix, plus a separately stored restic password |
-| COS metrics | Read, write, and delete permissions for the Thanos metrics prefix, plus the required bucket listing permissions |
 | Resource recovery | Encrypted OpenTofu state, repository URL, instance ID, and data disk ID |
 
 ## Application Secrets
@@ -25,7 +24,6 @@ The table lists all Secrets referenced by the current resources. Generate new ci
 | `infra/cloudflared` | `platform/cloudflared/credentials.sops.yaml` | `token` |
 | `apps/grafana-admin` | `platform/kube-prometheus-stack/grafana-admin.sops.yaml` | `admin-user`, `admin-password` |
 | `apps/cloudlab-alertmanager` | `platform/kube-prometheus-stack/alertmanager.sops.yaml` | `alertmanager.yaml`; see [alerts](monitoring.md#alerts) |
-| `apps/thanos-objstore` | `platform/thanos/objstore.sops.yaml` | `objstore.yml`; see [object storage credentials](monitoring.md#object-storage-credentials) |
 | `apps/health-auto-export` | `apps/health-auto-export/credentials.sops.yaml` | `write-token`, `read-token`, `mongo-root-password`, `mongo-app-password` |
 | `apps/grafana-health-auto-export-datasource` | `platform/kube-prometheus-stack/grafana-health-auto-export-datasource.sops.yaml` | Read token for the official service; see [Apple Health](apple-health.md#official-health-auto-export-dashboards) |
 
