@@ -54,6 +54,38 @@ spec:
         orgId: 1
       plugins:
       - yesoreyeram-infinity-datasource@4.1.6
+      extraInitContainers:
+      - name: configure-heart-rate-panel
+        image: node:22-bookworm-slim@sha256:e9f565d32859f0cbfb52125eafe8be39390f24dac302dc3cdf566e8ba3ab21ee
+        command: ["node", "-e"]
+        args:
+        - |
+          const fs = require('node:fs');
+          const path = '/dashboards/health-metrics.json';
+          const dashboard = JSON.parse(fs.readFileSync(path, 'utf8'));
+          const panel = dashboard.panels.find(p => p.id === 2 && p.title === 'Heart Rate');
+          const query = panel.targets[0];
+          // Individual readings have equal Min, Avg and Max, so candles have zero height.
+          panel.type = 'timeseries';
+          panel.options = {
+            legend: { showLegend: true, displayMode: 'list', placement: 'bottom' },
+            tooltip: { mode: 'single', sort: 'none' },
+          };
+          panel.fieldConfig.defaults.unit = 'bpm';
+          panel.fieldConfig.defaults.color = { mode: 'palette-classic' };
+          query.columns = query.columns.filter(c => c.selector === 'date' || c.selector === 'Avg');
+          fs.writeFileSync(path, JSON.stringify(dashboard));
+        volumeMounts:
+        - name: storage
+          mountPath: /dashboards
+          subPath: dashboards/healthyapps
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop: ["ALL"]
+          seccompProfile:
+            type: RuntimeDefault
       dashboardProviders:
         healthyapps.yaml:
           apiVersion: 1
