@@ -31,7 +31,6 @@ command -v sops >/dev/null
 bootstrap_credentials=(
   platform/cloudflared/credentials.sops.yaml
   platform/kube-prometheus-stack/grafana-admin.sops.yaml
-  apps/influxdb/credentials.sops.yaml
 )
 if [[ -n ${SOPS_AGE_KEY_FILE:-} ]]; then
   age_key=$(< "$SOPS_AGE_KEY_FILE")

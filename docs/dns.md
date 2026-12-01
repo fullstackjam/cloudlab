@@ -7,11 +7,8 @@
 | `whoami.<domain>` | Ingress connectivity check |
 | `status.<domain>` | Uptime Kuma administration and public status pages |
 | `grafana.<domain>` | Grafana |
-| `influxdb.<domain>` | InfluxDB administration and native API |
-| `health-ingest.<domain>` | Health Auto Export upload endpoints |
+| `health-ingest.<domain>` | Health Auto Export upload endpoint |
 | `home.<domain>` | Homepage |
-
-InfluxDB also keeps `health.<domain>` for compatibility. Use `influxdb.<domain>` for new clients.
 
 ## Add a domain
 
@@ -30,13 +27,12 @@ The security group created by OpenTofu allows SSH from specified IPv4 CIDRs and 
 
 ## Authentication
 
-This repository does not configure Cloudflare Access. Grafana, InfluxDB, and Kuma use their own login systems. Homepage has no login protection configured here. You can configure Access in Cloudflare to restrict these endpoints; DNS records and the Tunnel alone do not authenticate users.
+This repository does not configure Cloudflare Access. Grafana and Kuma use their own login systems. Homepage has no login protection configured here. You can configure Access in Cloudflare to restrict these endpoints; DNS records and the Tunnel alone do not authenticate users.
 
-`health-ingest.<domain>` forwards only the following upload requests. Each receiver checks its own write credentials:
+`health-ingest.<domain>` forwards the following upload request. The receiver checks the write token.
 
 | Request | Authentication |
 | --- | --- |
 | `POST /api/data` | `api-key` header containing the official Health Auto Export write token |
-| `POST /api/healthautoexport/v1/influxdb/ingest` | `Authorization: Bearer <token>` containing the InfluxDB receiver token |
 
 The official service's read API is only available to Grafana inside the cluster. If you add Access to the upload domain, the phone automations also need the corresponding service credentials. Kuma's public status pages and administration UI share a hostname, so distinguish their paths when configuring access policies.

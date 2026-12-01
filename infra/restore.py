@@ -76,13 +76,11 @@ def isolate(repo, branch):
         if document and document.get("kind") == "GitRepository":
             document["spec"]["ref"] = {"branch": branch}
     sync.write_text(yaml.safe_dump_all(documents, sort_keys=False))
-    for name, omitted in (("platform/kustomization.yaml", "cloudflared"),
-                          ("apps/kustomization.yaml", "apple-health-influxdb")):
-        file = repo / name
-        document = yaml.safe_load(file.read_text())
-        if omitted in document["resources"]:
-            document["resources"].remove(omitted)
-        file.write_text(yaml.safe_dump(document, sort_keys=False))
+    file = repo / "platform/kustomization.yaml"
+    document = yaml.safe_load(file.read_text())
+    if "cloudflared" in document["resources"]:
+        document["resources"].remove("cloudflared")
+    file.write_text(yaml.safe_dump(document, sort_keys=False))
     file = repo / "platform/thanos/resources.yaml"
     documents = list(yaml.safe_load_all(file.read_text()))
     for document in documents:
@@ -260,22 +258,12 @@ else:raise SystemExit('Flux did not converge to the expected revision')
             raise RuntimeError("Unexpected snapshot export layout")
         folder = destination + selected["paths"][0]
         self.ssh("kubectl --context default -n flux-system patch kustomization apps --type=merge -p '{\"spec\":{\"suspend\":true}}'")
-        settings = {"username": self.env["KUMA_USERNAME"], "password": self.env["KUMA_PASSWORD"], "ntfyUrl": self.env["NTFY_URL"]}
+        domain = yaml.safe_load((self.repo / "infra/flux/settings.yaml").read_text())["data"]["CLOUDLAB_DOMAIN"]
+        settings = {"domain": domain, "username": self.env["KUMA_USERNAME"], "password": self.env["KUMA_PASSWORD"], "ntfyUrl": self.env["NTFY_URL"]}
         report = self.ssh("KUBECONFIG=/etc/rancher/k3s/k3s.yaml python3 /opt/cloudlab-restore/import-apps.py " + shlex.quote(folder),
                           data=json.dumps(settings), quiet=True)
         self.state["data_report"] = json.loads(report)
         self.save()
-        relative = "apps/apple-health-influxdb/credentials.sops.yaml"
-        credentials = self.decrypt(relative)
-        auth = self.ssh('''kubectl --context default -n apps exec deployment/influxdb -- sh -ec 'export INFLUX_TOKEN="$DOCKER_INFLUXDB_INIT_ADMIN_TOKEN"; bucket=$(influx bucket list --org cloudlab --name apple-health --hide-headers | awk "{print \\$1}"); influx auth create --org cloudlab --write-bucket "$bucket" --description "Restored receiver" --json' ''', quiet=True)
-        credentials["stringData"]["influx-write-token"] = json.loads(auth)["token"]
-        self.encrypt(relative, credentials)
-        file = self.repo / "apps/kustomization.yaml"
-        document = yaml.safe_load(file.read_text())
-        if "apple-health-influxdb" not in document["resources"]:
-            document["resources"].append("apple-health-influxdb")
-        file.write_text(yaml.safe_dump(document, sort_keys=False))
-        self.push("Restore the receiver with a scoped InfluxDB write token")
         self.ssh("kubectl --context default -n flux-system patch kustomization apps --type=merge -p '{\"spec\":{\"suspend\":false}}'")
         self.wait()
         print(json.dumps(self.state["data_report"], indent=2))
@@ -317,7 +305,7 @@ kubectl --context default -n flux-system scale deployment kustomize-controller h
 systemctl stop cloudlab-backup.timer
 kubectl --context default -n infra scale deployment cloudflared --replicas=0
 kubectl --context default -n infra wait --for=delete pod -l app=cloudflared --timeout=90s
-kubectl --context default -n apps scale deployment apple-health-ingester health-auto-export uptime-kuma thanos-compactor monitoring-kube-prometheus-operator --replicas=0
+kubectl --context default -n apps scale deployment health-auto-export uptime-kuma thanos-compactor monitoring-kube-prometheus-operator --replicas=0
 kubectl --context default -n apps wait --for=delete pod -l app=kube-prometheus-stack-operator --timeout=90s
 kubectl --context default -n apps wait --for=delete pod -l app=health-auto-export --timeout=120s
 kubectl --context default -n apps scale statefulset prometheus-monitoring-kube-prometheus-prometheus alertmanager-monitoring-kube-prometheus-alertmanager --replicas=0
@@ -330,16 +318,9 @@ systemctl start cloudlab-backup.service
             self.verify()
 
         self.ssh("python3 /opt/cloudlab-restore/reset-staging-metrics.py")
-        relative = "apps/apple-health-influxdb/credentials.sops.yaml"
-        ciphertext = (self.repo / relative).read_bytes()
         recovery_branch = self.state["branch"]
         command(["git", "fetch", "origin", "main"], cwd=self.repo)
         command(["git", "checkout", "-B", "main", "origin/main"], cwd=self.repo)
-        (self.repo / relative).write_bytes(ciphertext)
-        command(["git", "add", relative], cwd=self.repo)
-        if subprocess.run(["git", "diff", "--cached", "--quiet"], cwd=self.repo).returncode:
-            command(["git", "commit", "-m", "Update the InfluxDB receiver token after node recovery"], cwd=self.repo)
-        command(["git", "push", "origin", "HEAD:main"], cwd=self.repo)
         self.state["recovery_branch"] = recovery_branch
         self.state["branch"] = "main"
         self.save()

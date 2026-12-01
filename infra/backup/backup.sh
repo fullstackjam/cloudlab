@@ -17,10 +17,6 @@ flock -n 9 || exit 0
 stage=$(mktemp -d /data/cloudlab-backup.XXXXXX)
 cleanup() { rm -rf "$stage"; }
 trap cleanup EXIT
-# Data-only export: no Influx users, tokens, config or Git.
-kubectl --context "$context" -n apps exec deployment/influxdb -- sh -ec '
-  INFLUX_TOKEN="$DOCKER_INFLUXDB_INIT_ADMIN_TOKEN" exec influx query --raw --org cloudlab --host http://localhost:8086 "$1"
-' -- 'from(bucket:"apple-health") |> range(start: 1970-01-01T00:00:00Z)' > "$stage/apple-health.csv"
 claim=$(kubectl --context "$context" -n apps get pvc uptime-kuma -o jsonpath='{.spec.volumeName}')
 path=$(kubectl --context "$context" get pv "$claim" -o jsonpath='{.spec.local.path}{.spec.hostPath.path}')
 [[ $path == /data/k3s/storage/* ]] || { echo 'Unexpected PV path'; exit 1; }

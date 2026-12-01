@@ -26,14 +26,10 @@ The table lists all Secrets referenced by the current resources. Generate new ci
 | `apps/grafana-admin` | `platform/kube-prometheus-stack/grafana-admin.sops.yaml` | `admin-user`, `admin-password` |
 | `apps/cloudlab-alertmanager` | `platform/kube-prometheus-stack/alertmanager.sops.yaml` | `alertmanager.yaml`; see [alerts](monitoring.md#alerts) |
 | `apps/thanos-objstore` | `platform/thanos/objstore.sops.yaml` | `objstore.yml`; see [object storage credentials](monitoring.md#object-storage-credentials) |
-| `apps/influxdb-auth` | `apps/influxdb/credentials.sops.yaml` | Initial `password` and `token` |
-| `apps/apple-health-ingester` | `apps/apple-health-influxdb/credentials.sops.yaml` | `auth-token`, `influx-write-token` |
 | `apps/health-auto-export` | `apps/health-auto-export/credentials.sops.yaml` | `write-token`, `read-token`, `mongo-root-password`, `mongo-app-password` |
 | `apps/grafana-health-auto-export-datasource` | `platform/kube-prometheus-stack/grafana-health-auto-export-datasource.sops.yaml` | Read token for the official service; see [Apple Health](apple-health.md#official-health-auto-export-dashboards) |
 
-Create the InfluxDB receiver's `influx-write-token` after initializing InfluxDB. Grant it write access only to the `apple-health` bucket. The phone uses the receiver's `auth-token`, not the InfluxDB token. The official Health Auto Export service uses a separate pair of read and write tokens.
-
-For an initial deployment, set up Kuma's administrator and notifications in its UI, then save the login in the credential vault. The [recovery workflow](recovery.md) recreates them from the saved inputs. Kubernetes Secrets do not initialize them. To change login credentials for an existing InfluxDB or MongoDB instance, also rotate them inside the database. Updating the initialization Secret does not reset an existing database.
+For an initial deployment, set up Kuma's administrator and notifications in its UI, then save the login in the credential vault. The [recovery workflow](recovery.md) recreates them from the saved inputs. Kubernetes Secrets do not initialize them. To change login credentials for an existing MongoDB instance, also rotate them inside the database. Updating the initialization Secret does not reset an existing database.
 
 ## Encrypt and commit secrets
 

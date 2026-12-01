@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Convert Influx query annotated CSV from backup.sh into line protocol on stdout."""
+"""Convert Influx query annotated CSV from the retired Apple Health archive into line protocol on stdout."""
 
 import csv, sys, datetime, re
 

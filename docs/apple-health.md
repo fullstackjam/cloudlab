@@ -1,48 +1,10 @@
 # Apple Health
 
-CloudLab supports two Apple Health import paths. The upload endpoint determines which database receives the data.
-
-| Purpose | Upload path | Service manifests | Storage and dashboards |
-| --- | --- | --- | --- |
-| Official Health Auto Export dashboards | `/api/data` | [Receiver](../apps/health-auto-export/resources.yaml) and [MongoDB](../apps/health-auto-export/mongodb.yaml) | MongoDB and three official dashboards |
-| InfluxDB import | `/api/healthautoexport/v1/influxdb/ingest` | [InfluxDB receiver](../apps/apple-health-influxdb/resources.yaml) | The `cloudlab/apple-health` bucket in InfluxDB, queried through Data Explorer |
-
-Both REST APIs use `health-ingest.<domain>`, with separate write credentials. See [official Health Auto Export dashboards](#official-health-auto-export-dashboards) for server and phone setup.
-
-You can also convert an Apple XML export on your management machine for import into InfluxDB. Check measurements, units, time zones, and duplicate timestamps first. Keep the original XML and converted files in a local directory with restricted access.
-
-## Import from a management machine
-
-Prepare the [kubeconfig and SSH forwarding](bootstrap.md#4-prepare-kubeconfig-and-encrypted-secrets) from the bootstrap guide. Keep SSH forwarding running and set `CLOUDLAB_KUBE_CONTEXT` to the context name in your kubeconfig. In another terminal, forward InfluxDB to the local loopback address.
-
-```bash
-kubectl --kubeconfig .local/kubeconfig-cloudlab --context "$CLOUDLAB_KUBE_CONTEXT" -n apps \
-  port-forward --address 127.0.0.1 svc/influxdb 18086:8086
-```
-
-Open `http://127.0.0.1:18086`. In InfluxDB, create an API token with write access only to the `apple-health` bucket and save it in the credential vault. In another terminal, supply it through the `INFLUX_TOKEN` environment variable, then import the file.
-
-```bash
-curl -fsS http://127.0.0.1:18086/health
-influx write --host http://127.0.0.1:18086 --org cloudlab --bucket apple-health \
-  --precision ns --file "$CLOUDLAB_HEALTH_LINE_PROTOCOL"
-```
-
-`CLOUDLAB_HEALTH_LINE_PROTOCOL` points to a line protocol file with nanosecond timestamps. Import one measurement first and check timestamps, fields, and values in InfluxDB's Data Explorer before importing the rest.
-
-## Automatic iPhone imports into InfluxDB
-
-Health Auto Export sends JSON through a REST API automation. The cluster's `apple-health-ingester` validates each request and writes metrics or workout records to the `apple-health` bucket.
-
-For a new deployment, start InfluxDB first. Then generate a random receiver token and an InfluxDB token that can only write to `apple-health`. Create the `apps/apple-health-ingester` Secret with keys `auth-token` and `influx-write-token`. Encrypt it with this deployment's age public key as `apps/apple-health-influxdb/credentials.sops.yaml`, and add it to the component's `kustomization.yaml`. `apps/apple-health-influxdb` loads both the receiver manifests and encrypted credentials; the apps sync entry decrypts them.
-
-- Set the URL to `https://health-ingest.<domain>/api/healthautoexport/v1/influxdb/ingest`. See [DNS and access control](dns.md) for publishing the endpoint.
-- Set the HTTP header name to `Authorization` and its value to `Bearer <receiver-token>`. Use the token generated for the receiver. The receiver holds the InfluxDB write token.
-- Choose the data type, metrics, and export frequency. After setting the URL and header, use **Manual Upload** for a short time range and check the imported data in InfluxDB.
+Health Auto Export on the iPhone sends health metrics and workouts to the same upload endpoint. The receiver stores them in MongoDB.
 
 ## Official Health Auto Export dashboards
 
-Grafana's **Health Auto Export** folder contains the official **Health Metrics**, **Workouts Table**, and **Workout Details** dashboards. They use Infinity to query the `health-auto-export` HTTP API, which stores incoming data in MongoDB inside the cluster. Data sent through the InfluxDB import path is stored separately and can be queried through Data Explorer. The service code and dashboards are fetched from a pinned upstream Git commit during deployment. See the [official setup guide](https://github.com/HealthyApps/health-auto-export-server#setup-guide).
+Grafana's **Health Auto Export** folder contains the official **Health Metrics**, **Workouts Table**, and **Workout Details** dashboards. They use Infinity to query the `health-auto-export` HTTP API, which stores incoming data in MongoDB inside the cluster. The service code and dashboards are fetched from a pinned upstream Git commit during deployment. See the [official setup guide](https://github.com/HealthyApps/health-auto-export-server#setup-guide).
 
 Prepare the following two SOPS Secrets before the first deployment. Put receiver credentials in `apps/health-auto-export` and Grafana data source credentials in `platform/kube-prometheus-stack`. Add each file to its directory's `kustomization.yaml`. The apps and platform sync entries decrypt their respective Secrets.
 
@@ -67,6 +29,6 @@ datasources:
       httpHeaderValue1: <read-token>
 ```
 
-On the iPhone, create separate **Health Metrics** and **Workouts** automations, both pointing to `https://health-ingest.<domain>/api/data`. Use JSON for both and set `api-key` to the write token. Start with **Manual Upload** for a short time range, then check the corresponding dashboard. Both import paths can be used at the same time.
+On the iPhone, create separate **Health Metrics** and **Workouts** automations, both pointing to `https://health-ingest.<domain>/api/data`. Use JSON for both and set `api-key` to the write token. Start with **Manual Upload** for a short time range, then check the corresponding dashboard.
 
-The public endpoint forwards only `POST /api/data`. Grafana uses the read token to query the official service inside the cluster. MongoDB uses a single-node persistent volume. Its application database is included in the scheduled host backup, encrypted, and uploaded to COS alongside InfluxDB and Kuma data. See the [backup guide](backups.md) for recovery steps.
+The public endpoint forwards only `POST /api/data`. Grafana uses the read token to query the official service inside the cluster. MongoDB uses a single-node persistent volume. Its application database is included in the scheduled host backup, encrypted, and uploaded to COS alongside Kuma data. See the [backup guide](backups.md) for recovery steps.
