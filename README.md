@@ -19,7 +19,7 @@ flowchart LR
     Backup[Scheduled host backups] --> COS
 ```
 
-The official Health Auto Export dashboards query MongoDB through an HTTP API. See [Apple Health](docs/apple-health.md) for iPhone uploads, [monitoring](docs/monitoring.md) for local Prometheus retention and alerts, and [backups](docs/backups.md) for application backup and restore steps.
+The official Health Auto Export dashboards query MongoDB through an HTTP API. See [infrastructure](docs/infrastructure.md) for cloud resources, ownership, and storage tiers, [Apple Health](docs/apple-health.md) for iPhone uploads, [monitoring](docs/monitoring.md) for local Prometheus retention and alerts, and [backups](docs/backups.md) for application backup and restore steps.
 
 ## Repository layout
 
@@ -29,7 +29,7 @@ The official Health Auto Export dashboards query MongoDB through an HTTP API. Se
 | [platform/](platform/) | Traefik, cloudflared, and kube-prometheus-stack; Gateway API CRDs are in `traefik/crds/` |
 | [apps/](apps/) | One directory per application, containing workloads, Services, PVCs, configuration, HTTPRoutes, and encrypted secrets. Health Auto Export's MongoDB is in that application's directory |
 | [scripts/](scripts/) | Repository validation tools and regression tests in `tests/` |
-| [docs/](docs/) | Guides for deployment, credentials, DNS, monitoring, Apple Health, and recovery |
+| [docs/](docs/) | Guides for infrastructure, deployment, credentials, DNS, monitoring, Apple Health, and recovery |
 
 Each component's `kustomization.yaml` lists its deployment resources. `source.yaml` defines the Helm repository, `resources.yaml` contains workloads or a HelmRelease, and `*.sops.yaml` and `*.example.yaml` contain encrypted credentials and examples. These files live directly in the component directory.
 
