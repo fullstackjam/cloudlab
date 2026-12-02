@@ -7,25 +7,77 @@ Deployment-specific identifiers (such as the host SSH address, bucket name with 
 ## Resource topology
 
 ```mermaid
-flowchart TB
-    subgraph External["External cloud and SaaS resources"]
-        GH["GitHub repository + Flux deploy key"]
-        CF["Cloudflare Tunnel + DNS (dns-config)"]
-        COS["Tencent Cloud COS (restic/cloudlab/, 35d lifecycle)"]
-        CAM["Tencent Cloud CAM (cloudlab-restic + policy)"]
-        NTFY["ntfy alert topic"]
+---
+config:
+  look: handDrawn
+  handDrawnSeed: 42
+  flowchart:
+    curve: basis
+    nodeSpacing: 32
+    rankSpacing: 48
+---
+flowchart LR
+    Client(["Users & iPhone"])
+
+    subgraph Edge["Cloudflare"]
+        DNS("DNS · dns-config") --> Tunnel("Cloudflare Tunnel")
     end
 
-    subgraph Host["Single-node Linux host (Ubuntu 24.04 + /data disk)"]
-        K3S["k3s + Flux + Traefik + cloudflared + monitoring + apps"]
-        BKP["systemd timer: cloudlab-backup"]
+    GH[("GitHub · cloudlab")]
+
+    subgraph Host["Single-Node Host · Ubuntu 24.04"]
+        subgraph K3s["k3s Cluster"]
+            CFd("cloudflared") --> Traefik("Traefik")
+            Flux("Flux + SOPS")
+            Apps("Applications")
+            Mon("Monitoring")
+
+            Traefik --> Apps
+            Traefik --> Mon
+            Flux -.-> Apps
+            Flux -.-> Mon
+        end
+
+        Disk[("/data/k3s/storage")]
+        Bkp("systemd · restic")
+
+        Apps --> Disk
+        Mon --> Disk
+        Disk --> Bkp
     end
 
-    GH -->|GitOps sync| K3S
-    CF <-->|Encrypted outbound Tunnel| K3S
-    K3S -->|Alert notifications| NTFY
-    BKP -->|Encrypted restic backups| COS
-    CAM -.->|Least-privilege access| COS
+    subgraph Cloud["External Storage & Alerts"]
+        COS[("Tencent COS · restic/")]
+        CAM("CAM · cloudlab-restic")
+        Ntfy("ntfy")
+
+        CAM -.->|scoped key| COS
+    end
+
+    Client --> DNS
+    Tunnel <-->|outbound| CFd
+    GH -.->|deploy key| Flux
+    Bkp -->|encrypted| COS
+    Mon -->|alerts| Ntfy
+
+    classDef client fill:#f1f5f9,stroke:#64748b,stroke-width:1.5px,color:#0f172a
+    classDef edge fill:#fff7ed,stroke:#f59e0b,stroke-width:1.5px,color:#0f172a
+    classDef gitops fill:#eef2ff,stroke:#6366f1,stroke-width:1.5px,color:#0f172a
+    classDef runtime fill:#f0f9ff,stroke:#0284c7,stroke-width:1.5px,color:#0f172a
+    classDef storage fill:#ecfdf5,stroke:#10b981,stroke-width:1.5px,color:#0f172a
+    classDef aux fill:#fdf2f8,stroke:#ec4899,stroke-width:1.5px,color:#0f172a
+
+    class Client client
+    class DNS,Tunnel,CFd edge
+    class GH,Flux gitops
+    class Traefik,Apps,Mon runtime
+    class Disk,Bkp,COS storage
+    class CAM,Ntfy aux
+
+    style Edge fill:transparent,stroke:#f59e0b,stroke-dasharray:4 4
+    style Host fill:transparent,stroke:#64748b,stroke-width:1.5px
+    style K3s fill:transparent,stroke:#0284c7,stroke-dasharray:4 4
+    style Cloud fill:transparent,stroke:#10b981,stroke-dasharray:4 4
 ```
 
 ## Cloud and external resources
