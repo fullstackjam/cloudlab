@@ -5,3 +5,4 @@ resources:
 - uptime-kuma
 - homepage
 - health-auto-export
+- n8n

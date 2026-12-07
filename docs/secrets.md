@@ -26,6 +26,7 @@ The table lists all Secrets referenced by the current resources. Generate new ci
 | `apps/cloudlab-alertmanager` | `platform/kube-prometheus-stack/alertmanager.sops.yaml` | `alertmanager.yaml`; see [alerts](monitoring.md#alerts) |
 | `apps/health-auto-export` | `apps/health-auto-export/credentials.sops.yaml` | `write-token`, `read-token`, `mongo-root-password`, `mongo-app-password` |
 | `apps/grafana-health-auto-export-datasource` | `platform/kube-prometheus-stack/grafana-health-auto-export-datasource.sops.yaml` | Read token for the official service; see [Apple Health](apple-health.md#official-health-auto-export-dashboards) |
+| `apps/n8n` | `apps/n8n/credentials.sops.yaml` | `encryption-key` |
 
 For an initial deployment, set up Kuma's administrator and notifications in its UI, then save the login in the credential vault. The [recovery workflow](recovery.md) recreates them from the saved inputs. Kubernetes Secrets do not initialize them. To change login credentials for an existing MongoDB instance, also rotate them inside the database. Updating the initialization Secret does not reset an existing database.
 

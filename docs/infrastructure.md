@@ -89,7 +89,7 @@ flowchart LR
 | Tencent Cloud COS bucket | Stores encrypted application backups | Single private bucket (`STANDARD` class) with versioning enabled. Only the `restic/cloudlab/` prefix is active. Lifecycle rule `restic-noncurrent-35d` expires noncurrent versions after 35 days, cleans expired delete markers, and aborts incomplete multipart uploads after 7 days | OpenTofu (`infra/main.tf`) |
 | Tencent Cloud CAM identity | Grants host backups least-privilege access to COS | One scoped sub-user (`cloudlab-restic`) with one active API key pair and a dedicated custom object policy (`cloudlab-restic-objects`) limited to the backup prefix | Cloud console (manual; not managed by OpenTofu) |
 | Cloudflare Tunnel | Terminates public HTTPS at Cloudflare and forwards `*.<domain>` to Traefik inside k3s | Single remotely managed Tunnel (`cloudlab`); connector runs in-cluster via `platform/cloudflared` | OpenTofu (`infra/main.tf`) + Flux (`platform/cloudflared`) |
-| Public DNS records | Routes service subdomains to the Cloudflare Tunnel | 5 proxied CNAME records (`whoami`, `status`, `grafana`, `health-ingest`, `home`) under `CLOUDLAB_DOMAIN`; see [DNS and access control](dns.md) | External repository [dns-config](https://github.com/fullstackjam/dns-config) |
+| Public DNS records | Routes service subdomains to the Cloudflare Tunnel | 6 proxied CNAME records (`whoami`, `status`, `grafana`, `health-ingest`, `home`, `n8n`) under `CLOUDLAB_DOMAIN`; see [DNS and access control](dns.md) | External repository [dns-config](https://github.com/fullstackjam/dns-config) |
 | GitHub repository & deploy key | Source of truth for Kubernetes manifests and SOPS ciphertext | One Flux-managed read/write deploy key registered during bootstrap or recovery | Flux bootstrap ([infra/bootstrap.sh](../infra/bootstrap.sh)) / [infra/restore.py](../infra/restore.py) |
 | ntfy topic | Receives firing and resolved Alertmanager notifications and Uptime Kuma alerts | Single topic configured in `platform/kube-prometheus-stack/alertmanager.sops.yaml` and Kuma UI | SOPS Secret via Flux + Kuma setup |
 
@@ -114,6 +114,7 @@ All Kubernetes persistent volumes use k3s `local-path` under `/data/k3s/storage`
 | Local operational state | Prometheus (`apps/prometheus-...-0`) | `12Gi` | `/data/k3s/storage` only | Retained locally for 7 days or 8 GB max; not backed up to COS |
 | Local operational state | Alertmanager (`apps/alertmanager-...-0`) | `1Gi` | `/data/k3s/storage` only | Local notification/silence state; config comes from Git/SOPS |
 | Local operational state | Grafana (`apps/monitoring-grafana`) | `5Gi` | `/data/k3s/storage` only | Config, data sources, and pinned official dashboards come from Git/Flux; UI-only edits are not backed up |
+| Local operational state | n8n (`apps/n8n`) | `5Gi` | `/data/k3s/storage` only | SQLite database and workflow state stored locally; not currently backed up to COS |
 | Rebuildable cache | Health Auto Export server cache (`apps/health-auto-export-build-cache`) | `1Gi` | `/data/k3s/storage` only | Caches verified upstream server build across restarts; rebuilt automatically if cleared |
 
 For historical archives stored in COS (such as the retired InfluxDB CSV snapshot tagged `influx-retirement`), see [backups](backups.md#retired-influxdb-archive).

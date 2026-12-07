@@ -9,6 +9,7 @@
 | `grafana.<domain>` | Grafana |
 | `health-ingest.<domain>` | Health Auto Export upload endpoint |
 | `home.<domain>` | Homepage |
+| `n8n.<domain>` | n8n workflow automation |
 
 ## Add a domain
 
@@ -27,7 +28,7 @@ The security group created by OpenTofu allows SSH from specified IPv4 CIDRs and 
 
 ## Authentication
 
-This repository does not configure Cloudflare Access. Grafana and Kuma use their own login systems. Homepage has no login protection configured here. You can configure Access in Cloudflare to restrict these endpoints; DNS records and the Tunnel alone do not authenticate users.
+This repository does not configure Cloudflare Access. Grafana, Kuma, and n8n use their own login systems. Homepage has no login protection configured here. You can configure Access in Cloudflare to restrict these endpoints; DNS records and the Tunnel alone do not authenticate users. If you place Access in front of n8n, exclude its webhook paths (such as `/webhook/` and `/webhook-test/`) when external callers need to reach them.
 
 `health-ingest.<domain>` forwards the following upload request. The receiver checks the write token.
 
